@@ -1,0 +1,62 @@
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  stop_grace_period: 20s
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: agentruns
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: agentruns
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentruns"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    <<: *hardened
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://agentruns:${POSTGRES_PASSWORD}@postgres:5432/agentruns
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      EVENT_RATE_LIMIT_PER_MINUTE: ${EVENT_RATE_LIMIT_PER_MINUTE:-1200}
+      CREATE_RUN_RATE_LIMIT_PER_MINUTE: ${CREATE_RUN_RATE_LIMIT_PER_MINUTE:-120}
+      DECISION_RATE_LIMIT_PER_MINUTE: ${DECISION_RATE_LIMIT_PER_MINUTE:-60}
+      SSE_MAX_CLIENTS: ${SSE_MAX_CLIENTS:-500}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      APP_ENV: ${APP_ENV:-development}
+      GIT_SHA: ${GIT_SHA:-}
+    ports: ["${API_PORT:-3000}:3000"]
+
+  web:
+    <<: *hardened
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    environment:
+      API_URL: http://api:3000
+      # The team's API key; the web app sends it server-side only. Create one with: docker compose exec api node dist/keys.js web
+      WEB_API_KEY: ${WEB_API_KEY:-}
+      # The name recorded in the audit log for decisions made in this console.
+      REVIEWER_NAME: ${REVIEWER_NAME:-web}
+    ports: ["${WEB_PORT:-3001}:3001"]
+    tmpfs: [/app/apps/web/.next/cache]
+    depends_on:
+      api: { condition: service_healthy }
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    volumes: ["./ops/prometheus:/etc/prometheus:ro"]
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
