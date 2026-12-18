@@ -2,6 +2,8 @@
 
 Human-in-the-loop run console for multi-step AI agents. An agent reports what it does as it works: its plan, each step, tool calls and results, retries and messages. A risky step pauses at an approval gate until a person approves or rejects it. Reviewers watch runs live over Server-Sent Events, replay any run to any past event, and export a tamper-evident audit log.
 
+![agent-run-kit demo](docs/demo.gif)
+
 ## Features
 
 - **Run timeline:** an event-sourced log per run. A pure reducer turns events into state: steps with attempts, retries, tool calls, messages and approvals. The API rejects events that break the protocol with 409, for example a tool result for an unknown call, or work on a gated step before a decision.
